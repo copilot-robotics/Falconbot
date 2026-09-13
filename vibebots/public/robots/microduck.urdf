@@ -1,0 +1,121 @@
+<?xml version="1.0"?>
+<!-- Vibebots 默认示例机器人: Microduck (小鸭子)
+     一个极简的双足鸭形机器人，含头部与翅膀关节，方便青少年入门。
+-->
+<robot name="microduck">
+
+  <!-- 躯干 -->
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.5 0.35 0.4"/>
+      </geometry>
+      <material name="yellow">
+        <color rgba="1.0 0.85 0.2 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <!-- 头部 -->
+  <link name="head">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <sphere radius="0.18"/>
+      </geometry>
+      <material name="yellow">
+        <color rgba="1.0 0.85 0.2 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="head_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="head"/>
+    <origin xyz="0 0.1 0.28" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.5" upper="1.5" effort="10" velocity="1"/>
+  </joint>
+
+  <!-- 左翅膀 -->
+  <link name="left_wing">
+    <visual>
+      <origin xyz="0 0 0.1" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.05 0.25 0.2"/>
+      </geometry>
+      <material name="orange">
+        <color rgba="1.0 0.5 0.1 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="left_wing_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="left_wing"/>
+    <origin xyz="0 0.2 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0" upper="1.2" effort="10" velocity="1"/>
+  </joint>
+
+  <!-- 右翅膀 -->
+  <link name="right_wing">
+    <visual>
+      <origin xyz="0 0 0.1" rpy="0 0 0"/>
+      <geometry>
+        <box size="0.05 0.25 0.2"/>
+      </geometry>
+      <material name="orange">
+        <color rgba="1.0 0.5 0.1 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="right_wing_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="right_wing"/>
+    <origin xyz="0 -0.2 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.2" upper="0" effort="10" velocity="1"/>
+  </joint>
+
+  <!-- 左腿 -->
+  <link name="left_leg">
+    <visual>
+      <origin xyz="0 0 -0.15" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.04" length="0.3"/>
+      </geometry>
+      <material name="orange">
+        <color rgba="1.0 0.5 0.1 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="left_leg_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="left_leg"/>
+    <origin xyz="0 0.12 -0.2" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 右腿 -->
+  <link name="right_leg">
+    <visual>
+      <origin xyz="0 0 -0.15" rpy="0 0 0"/>
+      <geometry>
+        <cylinder radius="0.04" length="0.3"/>
+      </geometry>
+      <material name="orange">
+        <color rgba="1.0 0.5 0.1 1.0"/>
+      </material>
+    </visual>
+  </link>
+
+  <joint name="right_leg_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="right_leg"/>
+    <origin xyz="0 -0.12 -0.2" rpy="0 0 0"/>
+  </joint>
+
+</robot>
