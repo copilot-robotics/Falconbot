@@ -15,9 +15,11 @@ import wave
 import struct
 import subprocess
 import json
+import copy
 import urllib.request
 import urllib.error
 import re
+from pathlib import Path
 from face_detection import FaceDetector
 
 app = Flask(__name__)
@@ -441,6 +443,11 @@ def dashboard():
     user = User.query.get(session['user_id'])
     return render_template('index.html', ports=port_list, user=user)
 
+@app.route('/emotion-tuner')
+@login_required
+def emotion_tuner_page():
+    return render_template('emotion_tuner.html')
+
 @app.route('/api/auth/login', methods=['POST'])
 def api_login():
     data = request.json
@@ -774,7 +781,7 @@ def sin_motion_status():
 
 # ==================== Emotion Actions (行为动作) ====================
 # Three emotion actions, each paired with a falcon call:
-#   happy        (开心): full-body motion — all joints move
+#   happy        (开心): body motion — all joints except L hip/knee/ankle (6/7/8, deactivated)
 #   calm         (冷静): only head (yaw/pitch) and mouth move
 #   enthusiastic (热情): only the legs move
 #
@@ -789,7 +796,21 @@ def sin_motion_status():
 #   freq   – oscillation frequency (Hz)
 #   phase  – phase offset (radians)
 #   shape  – 'abs' = unipolar open/close envelope (mouth), default symmetric sine
-EMOTION_ACTIONS = {
+#   speed  – optional servo-level speed cap (steps/s) for THIS joint's writes; 0 (or
+#            omitted) = max speed, matching every action's behavior before this key existed.
+#            See sync_write_pos_ex's `speed` arg.
+#   accel  – optional servo-level acceleration cap (0-255, protocol byte) for THIS joint's
+#            writes; 0 (or omitted) = max acceleration (old behavior). See sync_write_pos_ex's
+#            `acc` arg — clamped to 0-255 there regardless of what's configured here, since
+#            it's a hard single-byte protocol limit, not just a UX range.
+#
+# A joint absent from an action's 'joints' dict never moves for that action — it's just held
+# at its home position every frame (see calm/enthusiastic already only listing a subset).
+#
+# This dict is the built-in fallback. The live, tunable values (edited from the
+# /emotion-tuner page) are loaded into EMOTION_ACTIONS below from emotion_actions.json,
+# falling back to these defaults for anything the file doesn't override.
+DEFAULT_EMOTION_ACTIONS = {
     # 2026-09-08: full pass over 'happy' and 'enthusiastic' after two real-run reports — first
     # that 'happy's legs were hitting on something (fixed that one run by slowing leg freq to
     # 0.4 alone), then that ALL the predefined animations move too fast in general and that
@@ -804,39 +825,41 @@ EMOTION_ACTIONS = {
     # and is left as-is; flag if it also needs toning down.
     'happy': {
         'name': 'Happy 开心',
-        'description': 'Full-body joyful motion (all joints) 全身动作',
+        'description': 'Joyful motion — L leg deactivated 左腿已停用',
         'joints': {
-            2:  {'amp': 80,  'freq': 0.4, 'phase': 0.0},    # tail wag
-            3:  {'amp': 90,  'freq': 0.4, 'phase': 0.0},    # R hip bounce
-            4:  {'amp': 80,  'freq': 0.4, 'phase': 2.1},    # R knee
-            5:  {'amp': 70,  'freq': 0.4, 'phase': 4.2},    # R ankle
-            6:  {'amp': 90,  'freq': 0.4, 'phase': 3.1},    # L hip (counter-phase)
-            7:  {'amp': 80,  'freq': 0.4, 'phase': 5.2},    # L knee
-            8:  {'amp': 70,  'freq': 0.4, 'phase': 1.0},    # L ankle
-            9:  {'amp': 100, 'freq': 0.3, 'phase': 1.5},    # head yaw sweep
-            10: {'amp': 60,  'freq': 0.35, 'phase': 0.7},   # head pitch bob
-            11: {'amp': 90,  'freq': 0.5, 'phase': 0.0, 'shape': 'abs'},  # chirping mouth
+            # 2026-09-10: L hip/knee/ankle (6/7/8) deactivated per user request — left out of
+            # this dict entirely, so they just hold home position during 'happy' (same idiom
+            # 'calm'/'enthusiastic' already use to skip joints). speed/accel added on every
+            # remaining joint (0 = max/uncapped, i.e. unchanged from before these keys existed)
+            # so they're tunable from /emotion-tuner without changing the motion by default.
+            2:  {'amp': 80,  'freq': 0.4, 'phase': 0.0, 'speed': 1000, 'accel': 50},    # tail wag
+            3:  {'amp': 90,  'freq': 0.4, 'phase': 0.0, 'speed': 1000, 'accel': 50},    # R hip bounce
+            4:  {'amp': 80,  'freq': 0.4, 'phase': 2.1, 'speed': 1000, 'accel': 50},    # R knee
+            5:  {'amp': 70,  'freq': 0.4, 'phase': 4.2, 'speed': 1000, 'accel': 50},    # R ankle
+            9:  {'amp': 100, 'freq': 0.3, 'phase': 1.5, 'speed': 1000, 'accel': 50},    # head yaw sweep
+            10: {'amp': 60,  'freq': 0.35, 'phase': 0.7, 'speed': 1000, 'accel': 50},   # head pitch bob
+            11: {'amp': 90,  'freq': 0.5, 'phase': 0.0, 'shape': 'abs', 'speed': 0, 'accel': 0},  # chirping mouth
         },
     },
     'calm': {
         'name': 'Calm 冷静',
         'description': 'Head and mouth only 头部和嘴巴',
         'joints': {
-            9:  {'amp': 600, 'freq': 0.25, 'phase': 0.0},   # slow looking around
-            10: {'amp': 250, 'freq': 0.35, 'phase': 1.2},   # gentle nodding
-            11: {'amp': 700, 'freq': 0.5, 'phase': 0.0, 'shape': 'abs'},  # slow chewing
+            9:  {'amp': 600, 'freq': 0.25, 'phase': 0.0, 'speed': 0, 'accel': 0},   # slow looking around
+            10: {'amp': 250, 'freq': 0.35, 'phase': 1.2, 'speed': 0, 'accel': 0},   # gentle nodding
+            11: {'amp': 700, 'freq': 0.5, 'phase': 0.0, 'shape': 'abs', 'speed': 0, 'accel': 0},  # slow chewing
         },
     },
     'enthusiastic': {
         'name': 'Enthusiastic 热情',
         'description': 'Legs only 仅腿部',
         'joints': {
-            3:  {'amp': 90, 'freq': 0.4, 'phase': 0.0},    # R hip march
-            4:  {'amp': 80, 'freq': 0.4, 'phase': 1.6},    # R knee
-            5:  {'amp': 70, 'freq': 0.4, 'phase': 3.1},    # R ankle
-            6:  {'amp': 90, 'freq': 0.4, 'phase': 3.1},    # L hip (alternating step)
-            7:  {'amp': 80, 'freq': 0.4, 'phase': 4.7},    # L knee
-            8:  {'amp': 70, 'freq': 0.4, 'phase': 6.2},    # L ankle
+            3:  {'amp': 90, 'freq': 0.4, 'phase': 0.0, 'speed': 0, 'accel': 0},    # R hip march
+            4:  {'amp': 80, 'freq': 0.4, 'phase': 1.6, 'speed': 0, 'accel': 0},    # R knee
+            5:  {'amp': 70, 'freq': 0.4, 'phase': 3.1, 'speed': 0, 'accel': 0},    # R ankle
+            6:  {'amp': 90, 'freq': 0.4, 'phase': 3.1, 'speed': 0, 'accel': 0},    # L hip (alternating step)
+            7:  {'amp': 80, 'freq': 0.4, 'phase': 4.7, 'speed': 0, 'accel': 0},    # L knee
+            8:  {'amp': 70, 'freq': 0.4, 'phase': 6.2, 'speed': 0, 'accel': 0},    # L ankle
         },
     },
     # IDLE waiting state: random micro-movements across all joints that simulate a living
@@ -857,19 +880,76 @@ EMOTION_ACTIONS = {
         'name': 'Idle 待机',
         'description': 'Alive idle motion 活体待机微动',
         'joints': {
-            2:  {'amp': 300, 'base_freq': 0.12},  # tail
-            3:  {'amp': 200, 'base_freq': 0.1},   # R hip
-            4:  {'amp': 180, 'base_freq': 0.1},   # R knee
-            5:  {'amp': 150, 'base_freq': 0.1},   # R ankle
-            6:  {'amp': 200, 'base_freq': 0.1},   # L hip
-            7:  {'amp': 180, 'base_freq': 0.1},   # L knee
-            8:  {'amp': 150, 'base_freq': 0.1},   # L ankle
-            9:  {'amp': 250, 'base_freq': 0.25},  # head yaw — faster than body, not "happy"-fast
-            10: {'amp': 180, 'base_freq': 0.22},  # head pitch — same idea
-            11: {'amp': 120, 'base_freq': 0.15},  # mouth — kept with the body's calmer pace
+            2:  {'amp': 300, 'base_freq': 0.12, 'speed': 0, 'accel': 0},  # tail
+            3:  {'amp': 200, 'base_freq': 0.1, 'speed': 0, 'accel': 0},   # R hip
+            4:  {'amp': 180, 'base_freq': 0.1, 'speed': 0, 'accel': 0},   # R knee
+            5:  {'amp': 150, 'base_freq': 0.1, 'speed': 0, 'accel': 0},   # R ankle
+            6:  {'amp': 200, 'base_freq': 0.1, 'speed': 0, 'accel': 0},   # L hip
+            7:  {'amp': 180, 'base_freq': 0.1, 'speed': 0, 'accel': 0},   # L knee
+            8:  {'amp': 150, 'base_freq': 0.1, 'speed': 0, 'accel': 0},   # L ankle
+            9:  {'amp': 250, 'base_freq': 0.25, 'speed': 0, 'accel': 0},  # head yaw — faster than body, not "happy"-fast
+            10: {'amp': 180, 'base_freq': 0.22, 'speed': 0, 'accel': 0},  # head pitch — same idea
+            11: {'amp': 120, 'base_freq': 0.15, 'speed': 0, 'accel': 0},  # mouth — kept with the body's calmer pace
         },
     },
 }
+
+# Human-readable label per servo, for the /emotion-tuner page (same 10 joints as servo_ids).
+SERVO_LABELS = {
+    2: 'Tail',
+    3: 'R Hip',
+    4: 'R Knee',
+    5: 'R Ankle',
+    6: 'L Hip',
+    7: 'L Knee',
+    8: 'L Ankle',
+    9: 'Head Yaw',
+    10: 'Head Pitch',
+    11: 'Mouth',
+}
+
+EMOTION_CONFIG_PATH = Path(__file__).resolve().parent / 'emotion_actions.json'
+
+def _serialize_emotion_actions(actions):
+    """EMOTION_ACTIONS -> JSON-safe dict (joint servo ids, which are ints, become strings)."""
+    return {
+        action: {
+            'name': cfg['name'],
+            'description': cfg['description'],
+            'joints': {str(sid): dict(params) for sid, params in cfg['joints'].items()},
+        }
+        for action, cfg in actions.items()
+    }
+
+def load_emotion_actions():
+    """Build the live EMOTION_ACTIONS dict: defaults overridden per-joint-param by whatever
+    was last saved to emotion_actions.json from the tuner page. Any action/joint/param missing
+    from the file (new install, partial edit, hand-trimmed file) just keeps its default — a
+    stale or partially-written file can never drop an action or crash startup."""
+    actions = copy.deepcopy(DEFAULT_EMOTION_ACTIONS)
+    if not EMOTION_CONFIG_PATH.exists():
+        return actions
+    try:
+        with open(EMOTION_CONFIG_PATH) as f:
+            saved = json.load(f)
+    except Exception as e:
+        print(f"emotion_actions.json load failed, using built-in defaults: {e}")
+        return actions
+    for action, cfg in actions.items():
+        saved_joints = saved.get(action, {}).get('joints', {})
+        for sid, params in cfg['joints'].items():
+            saved_params = saved_joints.get(str(sid))
+            if isinstance(saved_params, dict):
+                params.update(saved_params)
+    return actions
+
+def save_emotion_actions():
+    """Persist the current (possibly live-tuned) EMOTION_ACTIONS to disk."""
+    with open(EMOTION_CONFIG_PATH, 'w') as f:
+        json.dump(_serialize_emotion_actions(EMOTION_ACTIONS), f, indent=2)
+        f.write('\n')
+
+EMOTION_ACTIONS = load_emotion_actions()
 
 emotion_running = False
 emotion_action = None
@@ -1001,8 +1081,10 @@ def _emotion_loop():
     """Background thread driving the currently selected emotion action.
 
     Computes a full 10-joint frame at ~20 Hz. When drive_robot=True the frame
-    is sync-written to the servos (max speed so it tracks the waveform); the
-    frame is always published to emotion_positions for the frontend animation.
+    is sync-written to the servos — per joint at that joint's configured
+    speed/accel if it has one (0/absent = max, so most joints still just
+    track the waveform as fast as possible); the frame is always published to
+    emotion_positions for the frontend animation.
     """
     global emotion_running
     action = emotion_action
@@ -1038,7 +1120,14 @@ def _emotion_loop():
         if drive_robot:
             try:
                 pos_list = [frame[sid] for sid in servo_ids]
-                sync_write_pos_ex(ser, servo_ids, pos_list, 0, 0)
+                # Per-joint speed/accel if configured, else 0 (max) — same protocol call as
+                # before this key existed, just no longer hardcoded to 0 for every servo.
+                # accel is a single protocol byte (see sync_write_pos_ex) so it's hard-clamped
+                # here too, independent of the /emotion-tuner input-side clamp.
+                speed_list = [int(joints.get(sid, {}).get('speed', 0) or 0) for sid in servo_ids]
+                accel_list = [max(0, min(255, int(joints.get(sid, {}).get('accel', 0) or 0)))
+                              for sid in servo_ids]
+                sync_write_pos_ex(ser, servo_ids, pos_list, speed_list, accel_list)
                 for i, sid in enumerate(servo_ids):
                     commanded_positions[sid] = pos_list[i]
                     if not read_feedback_ok[sid]:
@@ -1127,6 +1216,104 @@ def emotion_status():
         'sound_name': ANIMAL_SOUNDS.get(sound_animal, {}).get('name') if sound_animal else None,
         'positions': {str(sid): positions[sid] for sid in servo_ids},
     })
+
+# Sanity bounds applied to any value written from the /emotion-tuner page — wide enough to
+# never block a deliberate tuning choice, just enough to reject typos/garbage (negative amp,
+# a pasted huge number). clamp_position()'s 0-4095 travel clamp + MIN_POSITION floor are the
+# real safety net at motion time; this is just input hygiene. accel's (0, 255) is NOT just
+# hygiene, though — it's the actual protocol limit (one byte), also hard-clamped again at
+# write time in _emotion_loop in case emotion_actions.json is ever hand-edited out of range.
+EMOTION_PARAM_RANGES = {
+    'amp': (0, 2048),
+    'freq': (0, 10),
+    'base_freq': (0, 10),
+    'speed': (0, 5000),
+    'accel': (0, 255),
+    'phase': (-100, 100),
+}
+
+@app.route('/api/emotion/config', methods=['GET'])
+@login_required
+def emotion_config_get():
+    return jsonify({
+        'actions': _serialize_emotion_actions(EMOTION_ACTIONS),
+        'defaults': _serialize_emotion_actions(DEFAULT_EMOTION_ACTIONS),
+        'servo_labels': {str(sid): SERVO_LABELS[sid] for sid in servo_ids},
+    })
+
+@app.route('/api/emotion/config', methods=['POST'])
+@login_required
+def emotion_config_update():
+    data = request.json or {}
+    action = data.get('action')
+    params = data.get('params')
+    if action not in EMOTION_ACTIONS:
+        return jsonify({'success': False, 'message': 'Unknown emotion action'}), 400
+    try:
+        sid = int(data.get('sid'))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Invalid servo id'}), 400
+    joint = EMOTION_ACTIONS[action]['joints'].get(sid)
+    if joint is None:
+        return jsonify({'success': False, 'message': f'{action} does not drive servo {sid}'}), 400
+    if not isinstance(params, dict) or not params:
+        return jsonify({'success': False, 'message': 'params must be a non-empty object'}), 400
+
+    updates = {}
+    for key, value in params.items():
+        if key == 'shape':
+            if value not in (None, '', 'abs'):
+                return jsonify({'success': False, 'message': "shape must be 'abs' or empty"}), 400
+            updates[key] = value or None
+            continue
+        if key not in joint:
+            # Only edit params this joint's shape already uses (amp/freq/phase for the
+            # sine-based actions, amp/base_freq for idle) — never invent a new key.
+            return jsonify({'success': False, 'message': f"{action}/servo {sid} has no '{key}' param"}), 400
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': f"'{key}' must be a number"}), 400
+        lo, hi = EMOTION_PARAM_RANGES.get(key, (None, None))
+        if lo is not None:
+            value = max(lo, min(hi, value))
+        updates[key] = value
+
+    # Mutate the joint dict IN PLACE (never replace it) so a currently-running preview
+    # thread — which holds a reference to this exact dict, see _emotion_loop/
+    # IdleMotionGenerator — picks the change up live, on its very next frame.
+    if updates.get('shape') is None and 'shape' in updates:
+        joint.pop('shape', None)
+        del updates['shape']
+    joint.update(updates)
+    save_emotion_actions()
+    return jsonify({'success': True, 'joint': dict(joint)})
+
+@app.route('/api/emotion/config/reset', methods=['POST'])
+@login_required
+def emotion_config_reset():
+    data = request.json or {}
+    action = data.get('action')
+    if action not in EMOTION_ACTIONS:
+        return jsonify({'success': False, 'message': 'Unknown emotion action'}), 400
+    default_joints = DEFAULT_EMOTION_ACTIONS[action]['joints']
+    current_joints = EMOTION_ACTIONS[action]['joints']
+    raw_sid = data.get('sid')
+    if raw_sid is not None:
+        try:
+            sid = int(raw_sid)
+        except (TypeError, ValueError):
+            return jsonify({'success': False, 'message': 'Invalid servo id'}), 400
+        if sid not in current_joints:
+            return jsonify({'success': False, 'message': f'{action} does not drive servo {sid}'}), 400
+        current_joints[sid].clear()
+        current_joints[sid].update(copy.deepcopy(default_joints[sid]))
+    else:
+        for jsid, joint in current_joints.items():
+            joint.clear()
+            joint.update(copy.deepcopy(default_joints[jsid]))
+    save_emotion_actions()
+    return jsonify({'success': True, 'joints': {str(k): dict(v) for k, v in current_joints.items()}})
 
 @app.route('/api/status')
 @login_required

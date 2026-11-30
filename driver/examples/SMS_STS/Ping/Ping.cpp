@@ -10,15 +10,17 @@ SMS_STS sm_st;
 int main(int argc, char **argv)
 {
 	if(argc<2){
-        std::cout<<"argc error!"<<std::endl;
+        std::cout<<"argc error! usage: Ping <port> [servo_id=1] [baud=115200]"<<std::endl;
         return 0;
 	}
-	std::cout<<"serial:"<<argv[1]<<std::endl;
-    if(!sm_st.begin(115200, argv[1])){
+	int pingId = argc>=3 ? atoi(argv[2]) : 1;
+	int baud = argc>=4 ? atoi(argv[3]) : 115200;
+	std::cout<<"serial:"<<argv[1]<<" id:"<<pingId<<" baud:"<<baud<<std::endl;
+    if(!sm_st.begin(baud, argv[1])){
         std::cout<<"Failed to init sms/sts motor!"<<std::endl;
         return 0;
     }
-	int ID = sm_st.Ping(1);
+	int ID = sm_st.Ping(pingId);
 	if(ID!=-1){
 		std::cout<<"ID:"<<ID<<std::endl;
 	}else{

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emotion Tuner — Falcon Robot</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --dark: #060b18;
+            --dark-card: #0d1a2e;
+            --dark-border: #1e3a5f;
+            --text: #f1f5f9;
+            --text-muted: #8b9bb4;
+            --gold: #fbbf24;
+            --success: #22c55e;
+            --error: #ef4444;
+            --warning: #fbbf24;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'JetBrains Mono', monospace;
+            background: var(--dark);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .wrap { max-width: 1100px; margin: 0 auto; }
+        .top-bar {
+            display: flex; align-items: center; gap: 14px; margin-bottom: 20px; flex-wrap: wrap;
+        }
+        .top-bar h1 { font-size: 1.3rem; color: var(--gold); }
+        .top-bar a.back {
+            color: var(--text-muted); text-decoration: none; font-size: 0.85rem;
+            border: 1px solid var(--dark-border); border-radius: 6px; padding: 5px 10px;
+        }
+        .top-bar a.back:hover { color: var(--text); border-color: var(--gold); }
+        .global-bar {
+            display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+            background: var(--dark-card); border: 1px solid var(--dark-border);
+            border-radius: 10px; padding: 12px 16px; margin-bottom: 20px;
+        }
+        .global-status { font-size: 0.85rem; color: var(--text-muted); flex: 1 1 auto; }
+        .global-status b { color: var(--text); }
+        .drive-toggle { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--text-muted); }
+        .drive-toggle input { width: 16px; height: 16px; accent-color: var(--gold); }
+        .btn {
+            font-family: inherit; cursor: pointer; border: none; border-radius: 6px;
+            padding: 7px 14px; font-size: 0.8rem; font-weight: 600;
+        }
+        .btn-stop { background: var(--error); color: #fff; }
+        .btn-stop:hover { filter: brightness(1.1); }
+        .btn-stop:disabled { opacity: 0.4; cursor: default; }
+
+        .action-card {
+            background: var(--dark-card); border: 1px solid var(--dark-border);
+            border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
+        }
+        .action-card.previewing { border-color: var(--success); box-shadow: 0 0 0 1px var(--success) inset; }
+        .action-head {
+            display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 4px;
+        }
+        .action-head h2 { font-size: 1.05rem; }
+        .action-head .desc { color: var(--text-muted); font-size: 0.8rem; }
+        .action-head .spacer { flex: 1 1 auto; }
+        .action-head .dot {
+            width: 9px; height: 9px; border-radius: 50%; background: #334155; flex: 0 0 auto;
+        }
+        .action-card.previewing .action-head .dot { background: var(--success); box-shadow: 0 0 6px var(--success); }
+        .btn-preview { background: #1e3a8a; color: #fff; }
+        .btn-preview:hover { filter: brightness(1.15); }
+        .btn-reset-action { background: transparent; color: var(--text-muted); border: 1px solid var(--dark-border); }
+        .btn-reset-action:hover { color: var(--warning); border-color: var(--warning); }
+
+        table.joints { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        table.joints th {
+            text-align: left; font-size: 0.7rem; color: var(--text-muted); font-weight: 600;
+            text-transform: uppercase; letter-spacing: 0.04em; padding: 4px 8px; border-bottom: 1px solid var(--dark-border);
+        }
+        table.joints td { padding: 6px 8px; vertical-align: middle; border-bottom: 1px solid rgba(30,58,95,0.4); }
+        .joint-label { font-size: 0.85rem; white-space: nowrap; }
+        .param-cell { display: flex; align-items: center; gap: 6px; min-width: 190px; }
+        .param-cell input[type=range] { width: 90px; accent-color: var(--gold); }
+        .param-cell input[type=number] {
+            width: 62px; background: var(--dark); border: 1px solid var(--dark-border); color: var(--text);
+            border-radius: 5px; padding: 3px 5px; font-family: inherit; font-size: 0.78rem;
+        }
+        .param-cell input[type=number]:focus { outline: 1px solid var(--gold); }
+        .hint-icon {
+            display: inline-block; cursor: help; color: var(--text-muted);
+            border-bottom: 1px dotted var(--text-muted);
+        }
+        .shape-cell label { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; color: var(--text-muted); }
+        .shape-cell input { accent-color: var(--gold); }
+        .joint-bar-cell { width: 90px; }
+        .joint-bar { height: 6px; border-radius: 3px; background: #1e293b; overflow: hidden; }
+        .joint-bar > div { height: 100%; background: var(--gold); width: 50%; transition: width 0.08s linear; }
+        .btn-reset-joint {
+            background: transparent; color: var(--text-muted); border: none; cursor: pointer;
+            font-size: 0.85rem; padding: 2px 5px;
+        }
+        .btn-reset-joint:hover { color: var(--warning); }
+        .saved-flash { color: var(--success); font-size: 0.7rem; opacity: 0; transition: opacity 0.2s; }
+        .saved-flash.show { opacity: 1; }
+        .err-flash { color: var(--error); font-size: 0.72rem; margin-top: 6px; display: none; }
+        .loading { color: var(--text-muted); font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="top-bar">
+        <h1>🎛️ Emotion Tuner</h1>
+        <a class="back" href="/dashboard">← Back to Dashboard</a>
+    </div>
+
+    <div class="global-bar">
+        <div class="global-status" id="globalStatus"><b>Idle</b> — pick an action below to preview it</div>
+        <label class="drive-toggle">
+            <input type="checkbox" id="driveRobot">
+            <span id="driveLabel">Animation only</span>
+        </label>
+        <button class="btn btn-stop" id="stopBtn" disabled>⏹ Stop</button>
+    </div>
+
+    <div id="cards" class="loading">Loading emotion actions…</div>
+</div>
+
+<script>
+const SHAPE_OK_ANY = true; // any joint may be given an 'abs' (unipolar) envelope, not just the mouth
+
+let CONFIG = null;       // last loaded /api/emotion/config response
+let statusTimer = null;
+const debounceTimers = {};
+
+function debounce(key, fn, wait) {
+    clearTimeout(debounceTimers[key]);
+    debounceTimers[key] = setTimeout(fn, wait);
+}
+
+async function api(path, opts) {
+    const res = await fetch(path, Object.assign({
+        headers: { 'Content-Type': 'application/json' }
+    }, opts));
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+        throw new Error(data.message || ('Request failed: ' + path));
+    }
+    return data;
+}
+
+function paramMeta(key) {
+    switch (key) {
+        case 'amp':
+            return { label: 'Amp', min: 0, max: 2048, step: 1,
+                hint: 'Swing size — how far the joint moves from its resting position. 0 = no movement, bigger = a wider swing.' };
+        case 'freq':
+            return { label: 'Freq', min: 0, max: 10, step: 0.05,
+                hint: 'Oscillations per second — how fast it swings back and forth. Bigger = faster/twitchier motion.' };
+        case 'base_freq':
+            return { label: 'Freq', min: 0, max: 10, step: 0.05,
+                hint: 'Base oscillations per second for idle\'s random drift — the actual speed wanders a bit around this over time so it never looks robotic.' };
+        case 'phase':
+            return { label: 'Phase', min: -6.5, max: 6.5, step: 0.1,
+                hint: 'Timing offset (radians) — shifts where in the swing this joint starts, so joints move out of sync with each other instead of all peaking at once.' };
+        case 'speed':
+            return { label: 'Speed', min: 0, max: 5000, step: 10,
+                hint: 'Servo speed cap (steps/sec) for reaching each commanded position. 0 = max speed (uncapped) — the joint moves as fast as it can to track the swing. Lower = slower, more deliberate motion.' };
+        case 'accel':
+            return { label: 'Accel', min: 0, max: 255, step: 1,
+                hint: 'Servo acceleration cap (0-255) for ramping up/down to Speed. 0 = max acceleration (uncapped) — snaps to speed instantly. Lower = a gentler, smoother ramp up and down.' };
+        default:
+            return { label: key, min: 0, max: 100, step: 1 };
+    }
+}
+
+function paramCellHtml(action, sid, key, value) {
+    const meta = paramMeta(key);
+    const id = `p_${action}_${sid}_${key}`;
+    const hintAttr = meta.hint ? ` title="${meta.hint}"` : '';
+    const hintIcon = meta.hint ? ` <span class="hint-icon"${hintAttr}>?</span>` : '';
+    return `
+        <div class="param-cell" data-param="${key}">
+            <span style="color:var(--text-muted);font-size:0.7rem;width:48px;"${hintAttr}>${meta.label}${hintIcon}</span>
+            <input type="range" id="${id}_r" min="${meta.min}" max="${meta.max}" step="${meta.step}" value="${value}"${hintAttr}>
+            <input type="number" id="${id}_n" min="${meta.min}" max="${meta.max}" step="${meta.step}" value="${value}"${hintAttr}>
+        </div>`;
+}
+
+function jointRowHtml(action, sid, label, joint) {
+    const numericKeys = Object.keys(joint).filter(k => k !== 'shape');
+    const paramCells = numericKeys.map(k => paramCellHtml(action, sid, k, joint[k])).join('');
+    const shapeChecked = joint.shape === 'abs' ? 'checked' : '';
+    return `
+        <tr data-sid="${sid}">
+            <td class="joint-label">${label}</td>
+            <td>${paramCells}</td>
+            <td class="shape-cell">
+                <label title="ON ('abs'): joint only moves one way from home and back — for parts that can't go past a resting point, like a mouth opening/closing. OFF: normal back-and-forth swing on both sides of home.">
+                    <input type="checkbox" id="shape_${action}_${sid}" ${shapeChecked}> abs <span class="hint-icon">?</span>
+                </label>
+            </td>
+            <td class="joint-bar-cell">
+                <div class="joint-bar"><div id="bar_${sid}" style="width:50%"></div></div>
+            </td>
+            <td>
+                <span class="saved-flash" id="saved_${action}_${sid}">saved</span>
+                <button class="btn-reset-joint" title="Reset this joint to default" onclick="resetJoint('${action}', ${sid})">↺</button>
+            </td>
+        </tr>`;
+}
+
+function renderCard(action, cfg, servoLabels) {
+    const joints = cfg.joints;
+    const rows = Object.keys(joints)
+        .sort((a, b) => Number(a) - Number(b))
+        .map(sid => jointRowHtml(action, sid, servoLabels[sid] || ('Servo ' + sid), joints[sid]))
+        .join('');
+    return `
+        <div class="action-card" id="card_${action}" data-action="${action}">
+            <div class="action-head">
+                <span class="dot"></span>
+                <h2>${cfg.name}</h2>
+                <span class="desc">${cfg.description}</span>
+                <span class="spacer"></span>
+                <button class="btn btn-reset-action" onclick="resetAction('${action}')">↺ Reset all</button>
+                <button class="btn btn-preview" onclick="preview('${action}')">▶ Preview</button>
+            </div>
+            <table class="joints">
+                <thead><tr><th>Joint</th><th>Params</th><th>Shape</th><th>Live</th><th></th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+            <div class="err-flash" id="err_${action}"></div>
+        </div>`;
+}
+
+function showError(action, msg) {
+    const el = document.getElementById('err_' + action);
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, 4000);
+}
+
+function flashSaved(action, sid) {
+    const el = document.getElementById(`saved_${action}_${sid}`);
+    if (!el) return;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 700);
+}
+
+async function sendParam(action, sid, key, value) {
+    try {
+        const data = await api('/api/emotion/config', {
+            method: 'POST',
+            body: JSON.stringify({ action, sid: Number(sid), params: { [key]: value } })
+        });
+        CONFIG.actions[action].joints[sid] = data.joint;
+        flashSaved(action, sid);
+    } catch (e) {
+        showError(action, e.message);
+    }
+}
+
+function wireJointInputs(action, sid) {
+    const joint = CONFIG.actions[action].joints[sid];
+    Object.keys(joint).filter(k => k !== 'shape').forEach(key => {
+        const rangeEl = document.getElementById(`p_${action}_${sid}_${key}_r`);
+        const numEl = document.getElementById(`p_${action}_${sid}_${key}_n`);
+        const apply = (value) => {
+            rangeEl.value = value;
+            numEl.value = value;
+            debounce(`${action}_${sid}_${key}`, () => sendParam(action, sid, key, Number(value)), 300);
+        };
+        rangeEl.addEventListener('input', () => apply(rangeEl.value));
+        numEl.addEventListener('input', () => apply(numEl.value));
+    });
+    const shapeEl = document.getElementById(`shape_${action}_${sid}`);
+    if (shapeEl) {
+        shapeEl.addEventListener('change', () => sendParam(action, sid, 'shape', shapeEl.checked ? 'abs' : null));
+    }
+}
+
+async function loadConfig() {
+    const data = await api('/api/emotion/config');
+    CONFIG = data;
+    const container = document.getElementById('cards');
+    container.className = '';
+    container.innerHTML = Object.keys(data.actions)
+        .map(action => renderCard(action, data.actions[action], data.servo_labels))
+        .join('');
+    Object.keys(data.actions).forEach(action => {
+        Object.keys(data.actions[action].joints).forEach(sid => wireJointInputs(action, sid));
+    });
+}
+
+async function resetJoint(action, sid) {
+    try {
+        await api('/api/emotion/config/reset', { method: 'POST', body: JSON.stringify({ action, sid: Number(sid) }) });
+        await loadConfig();
+    } catch (e) {
+        showError(action, e.message);
+    }
+}
+
+async function resetAction(action) {
+    try {
+        await api('/api/emotion/config/reset', { method: 'POST', body: JSON.stringify({ action }) });
+        await loadConfig();
+    } catch (e) {
+        showError(action, e.message);
+    }
+}
+
+async function preview(action) {
+    try {
+        await api('/api/emotion/start', {
+            method: 'POST',
+            body: JSON.stringify({ action, drive_robot: document.getElementById('driveRobot').checked })
+        });
+        pollStatus();
+    } catch (e) {
+        showError(action, e.message);
+    }
+}
+
+async function stopPreview() {
+    try { await api('/api/emotion/stop', { method: 'POST' }); } catch (e) { /* ignore */ }
+    pollStatus();
+}
+
+function updateJointBars(positions) {
+    Object.keys(positions).forEach(sid => {
+        const bar = document.getElementById('bar_' + sid);
+        if (!bar) return;
+        const pct = Math.max(0, Math.min(100, (positions[sid] / 4095) * 100));
+        bar.style.width = pct + '%';
+    });
+}
+
+async function pollStatus() {
+    clearTimeout(statusTimer);
+    let data;
+    try {
+        data = await api('/api/emotion/status');
+    } catch (e) {
+        statusTimer = setTimeout(pollStatus, 1000);
+        return;
+    }
+    document.querySelectorAll('.action-card').forEach(card => {
+        card.classList.toggle('previewing', data.running && card.dataset.action === data.action);
+    });
+    document.getElementById('stopBtn').disabled = !data.running;
+    const mode = data.drive_robot ? 'driving the real robot' : 'animation only';
+    document.getElementById('globalStatus').innerHTML = data.running
+        ? `<b>Previewing: ${data.action}</b> — ${mode}`
+        : `<b>Idle</b> — pick an action below to preview it`;
+    updateJointBars(data.positions);
+    statusTimer = setTimeout(pollStatus, data.running ? 250 : 2000);
+}
+
+document.getElementById('stopBtn').addEventListener('click', stopPreview);
+document.getElementById('driveRobot').addEventListener('change', (e) => {
+    document.getElementById('driveLabel').textContent = e.target.checked
+        ? 'Driving real robot'
+        : 'Animation only';
+});
+
+loadConfig().catch(e => {
+    document.getElementById('cards').textContent = 'Failed to load: ' + e.message;
+});
+pollStatus();
+</script>
+</body>
+</html>
