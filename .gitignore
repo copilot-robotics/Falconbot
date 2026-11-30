@@ -10,3 +10,4 @@ driver/**/build/
 *.a
 llm_config.json
 emotion_actions.json
+.venv/
